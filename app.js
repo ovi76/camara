@@ -71,6 +71,7 @@ function sanitize(d) {
     cat: catIds.has(i.cat) ? i.cat : null,
     stores: Array.isArray(i.stores) ? [...new Set(i.stores.filter(s => storeIds.has(s)))] : [],
     need: !!i.need, note: clean(i.note, 60), checked: !!i.checked && !!i.need,
+    t: Number.isFinite(+i.t) && +i.t > 0 ? Math.min(+i.t, Date.now() + 86400000) : 0, // last change, for merging
   }));
   const filter = storeIds.has(d.filter) ? d.filter : 'all';
   return { v: 1, cats, stores, items, filter, tab: d.tab === 'shop' ? 'shop' : 'home' };
@@ -225,9 +226,10 @@ function renderHomeList() {
 }
 
 function toggleNeed(i) {
-  i.need = !i.need; i.checked = false; save(); vibrate(12);
+  const oldT = i.t;
+  i.need = !i.need; i.checked = false; i.t = Date.now(); save(); vibrate(12);
   render();
-  toast(i.need ? `${i.name} → de cumpărat` : `${i.name} → în cămară`, () => { i.need = !i.need; save(); render(); });
+  toast(i.need ? `${i.name} → de cumpărat` : `${i.name} → în cămară`, () => { i.need = !i.need; i.t = oldT; save(); render(); });
 }
 
 function renderShop() {
@@ -275,10 +277,11 @@ function renderShop() {
 function finishShopping() {
   const got = st.items.filter(i => i.need && i.checked);
   if (!got.length) { toast('Bifează mai întâi ce ai luat.'); return; }
-  got.forEach(i => { i.need = false; i.checked = false; });
+  const oldT = got.map(i => i.t), now = Date.now();
+  got.forEach(i => { i.need = false; i.checked = false; i.t = now; });
   save(); vibrate(20); render();
   toast(`${got.length} ${got.length === 1 ? 'produs mutat' : 'produse mutate'} în cămară`, () => {
-    got.forEach(i => { i.need = true; i.checked = true; }); save(); render();
+    got.forEach((i, k) => { i.need = true; i.checked = true; i.t = oldT[k]; }); save(); render();
   });
 }
 
@@ -323,7 +326,7 @@ function openEditor(item, preset = {}) {
     const nm = clean(d.name);
     if (!nm) { err.textContent = 'Scrie un nume.'; name.focus(); return; }
     if (st.items.some(i => i.id !== d.id && norm(i.name) === norm(nm))) { err.textContent = `Există deja „${nm}”.`; name.focus(); return; }
-    const data = { ...d, name: nm, note: clean(d.note, 60), checked: d.need ? d.checked : false };
+    const data = { ...d, name: nm, note: clean(d.note, 60), checked: d.need ? d.checked : false, t: Date.now() };
     if (isNew) st.items.push(data); else Object.assign(item, data);
     save(); dlg.close(); query = ''; render();
     toast(isNew ? `${nm} adăugat` : 'Salvat');
@@ -383,7 +386,7 @@ function openSettings() {
       addRow('Congelate', v => st.cats.push({ id: uid(), name: v, color: COLORS[st.cats.length % COLORS.length] })),
       h('div', { class: 'lbl', style: 'margin-top:22px' }, 'Date'),
       h('button', { class: 'btn primary wide', onclick: shareList }, 'Trimite lista (WhatsApp etc.)'),
-      h('div', { class: 'note-box' }, 'Se trimite un link care conține toată lista. Cine îl primește apasă pe el și confirmă; lista lui se înlocuiește cu a ta. Oricine are linkul poate vedea lista.'),
+      h('div', { class: 'note-box' }, 'Se trimite un link care conține toată lista. Cine îl primește apasă pe el și alege „Combină”: își păstrează produsele lui și le primește pe ale tale. Oricine are linkul poate vedea lista.'),
       h('div', { class: 'add-row', style: 'margin-top:10px' },
         h('button', { class: 'btn small', onclick: exportData }, 'Salvează copie'),
         h('button', { class: 'btn small', onclick: () => file.click() }, 'Încarcă copie'), file),
@@ -406,21 +409,86 @@ function importFile(e) {
   e.target.value = '';
   if (!f) return;
   if (f.size > 2_000_000) { toast('Fișierul e prea mare.'); return; }
-  f.text().then(txt => applyImport(txt, 'copia'));
+  f.text().then(txt => applyImport(txt, 'o copie'));
 }
 
-// Replaces the data with a received list; keeps this phone's own store filter and tab.
-function applyImport(txt, what) {
+// A bottom sheet with a few choices; resolves with the chosen value ('cancel' if closed).
+function askChoice(title, text, options) {
+  return new Promise(resolve => {
+    const dlg = $('#ask');
+    let done = false;
+    const finish = v => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    dlg.replaceChildren(h('div', { class: 'sheet-in' },
+      h('div', { class: 'sheet-head' }, h('h2', null, title)),
+      h('p', { class: 'hint' }, text),
+      options.map(o => h('div', { class: 'choice' },
+        h('button', { class: 'btn wide' + (o.primary ? ' primary' : ''), onclick: () => finish(o.value) }, o.label),
+        o.sub ? h('p', { class: 'choice-sub' }, o.sub) : null))));
+    dlg.addEventListener('close', () => finish('cancel'), { once: true });
+    dlg.showModal();
+  });
+}
+
+// Adds a received list into ours. Our own products stay; for a product on
+// both phones, the most recent change wins. Deletions are not carried over.
+function mergeIn(d) {
+  const same = (a, b) => norm(a.name) === norm(b.name);
+  const mapInto = (mine, theirs) => {
+    const map = {};
+    for (const x of theirs) {
+      let m = mine.find(l => l.id === x.id) || mine.find(l => same(l, x));
+      if (!m) { m = { ...x }; mine.push(m); }
+      map[x.id] = m.id;
+    }
+    return map;
+  };
+  const catMap = mapInto(st.cats, d.cats);
+  const storeMap = mapInto(st.stores, d.stores);
+  let added = 0, updated = 0;
+  for (const x of d.items) {
+    const fields = {
+      name: x.name, cat: x.cat ? (catMap[x.cat] || null) : null,
+      stores: [...new Set(x.stores.map(s => storeMap[s]).filter(Boolean))],
+      note: x.note, need: x.need, t: x.t,
+    };
+    const m = st.items.find(i => i.id === x.id) || st.items.find(i => same(i, x));
+    if (!m) { st.items.push({ id: x.id, ...fields, checked: false }); added++; }
+    else if (x.t > m.t) {
+      if (st.items.some(i => i !== m && same(i, fields))) fields.name = m.name;
+      const changed = m.need !== fields.need || m.name !== fields.name || m.note !== fields.note ||
+        m.cat !== fields.cat || m.stores.join() !== fields.stores.join();
+      Object.assign(m, fields);
+      if (!m.need) m.checked = false;
+      if (changed) updated++;
+    }
+  }
+  return { added, updated };
+}
+
+// A received list (link, shared file or backup): combine with ours, or replace ours.
+async function applyImport(txt, what) {
   let d = null;
   try { d = sanitize(JSON.parse(txt)); } catch (err) {}
-  if (!d) { toast('Fișierul nu e o listă Cămara validă.'); return; }
+  if (!d) { toast('Lista primită nu e validă.'); return; }
   const need = d.items.filter(i => i.need).length;
-  if (!confirm(`Încarci ${what} (${d.items.length} produse, ${need} de cumpărat)?\nÎnlocuiește ce ai acum în aplicație.`)) return;
-  d.tab = st.tab;
-  d.filter = d.stores.some(s => s.id === st.filter) ? st.filter : 'all';
-  st = d; save();
   const s = $('#settings'); if (s.open) s.close();
-  render(); toast('Listă încărcată');
+  const choice = await askChoice(`Ai primit ${what}`, `${d.items.length} produse, dintre care ${need} de cumpărat.`, [
+    { value: 'merge', primary: true, label: 'Combină cu lista mea',
+      sub: 'Păstrezi ce ai pus tu și primești ce e nou. Dacă un produs s-a schimbat pe ambele telefoane, rămâne schimbarea cea mai recentă.' },
+    { value: 'replace', label: 'Înlocuiește tot', sub: 'Lista ta devine exact ca cea primită.' },
+    { value: 'cancel', label: 'Renunță' },
+  ]);
+  if (choice === 'merge') {
+    const r = mergeIn(d); save(); render();
+    const parts = [];
+    if (r.added) parts.push(r.added === 1 ? '1 produs nou' : `${r.added} produse noi`);
+    if (r.updated) parts.push(r.updated === 1 ? '1 schimbat' : `${r.updated} schimbate`);
+    toast(parts.length ? `Liste combinate: ${parts.join(', ')}` : 'Ai deja tot ce era în lista primită');
+  } else if (choice === 'replace') {
+    d.tab = st.tab;
+    d.filter = d.stores.some(x => x.id === st.filter) ? st.filter : 'all';
+    st = d; save(); render(); toast('Listă înlocuită');
+  }
 }
 
 /* ---------- share as a link ----------
@@ -473,7 +541,7 @@ async function checkLink() {
   const m = location.hash.match(/^#lista=([A-Za-z0-9_-]+)$/);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
-  try { applyImport(await unpackList(m[1]), 'lista primită'); }
+  try { applyImport(await unpackList(m[1]), 'o listă'); }
   catch (e) { toast('Linkul nu conține o listă validă.'); }
 }
 
@@ -485,7 +553,7 @@ async function checkShared() {
     const c = await caches.open('camara-share');
     const r = await c.match('shared');
     await c.delete('shared');
-    if (r) applyImport(await r.text(), 'lista primită');
+    if (r) applyImport(await r.text(), 'o listă');
     else toast('Nu am primit niciun fișier.');
   } catch (e) { toast('Nu s-a putut citi lista primită.'); }
 }

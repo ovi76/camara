@@ -144,6 +144,8 @@ main{padding:0 16px}
 .actions{display:flex;gap:10px;margin-top:18px}
 .actions .primary{flex:1}
 
+.choice{margin-top:10px}
+.choice-sub{font-size:13px;color:var(--muted);margin:6px 4px 0}
 .set-row{display:flex;align-items:center;gap:6px;padding:4px 0}
 .set-row .field{height:42px;flex:1;min-width:0}
 .swatch{width:34px;height:34px;border-radius:50%;background:var(--cd);flex:none;border:3px solid var(--card);outline:1px solid var(--line-strong)}
