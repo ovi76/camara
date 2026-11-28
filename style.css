@@ -2,6 +2,7 @@
   --bg:#f6f5f1;--card:#ffffff;--text:#1f1e1c;--muted:#6b6a65;--faint:#9a9993;
   --line:#e4e2db;--line-strong:#cfcdc4;--primary:#1f1e1c;--on-primary:#ffffff;
   --accent:#0F6E56;--danger:#A32D2D;--field:#efeee9;
+  --buy-bg:#FFF6E5;--buy-line:#F2C36B;--buy-text:#7A4A06;
   --safe-b:env(safe-area-inset-bottom,0px);
   color-scheme:light dark;
 }
@@ -9,6 +10,7 @@
   --bg:#151514;--card:#1f1f1e;--text:#f0efe9;--muted:#a3a29b;--faint:#73726d;
   --line:#2f2f2c;--line-strong:#45453f;--primary:#f0efe9;--on-primary:#151514;
   --accent:#5DCAA5;--danger:#F09595;--field:#262625;
+  --buy-bg:#2E2410;--buy-line:#8A5F14;--buy-text:#F5C76E;
 }}
 .c-green{--cb:#EAF3DE;--cf:#27500A;--cd:#639922}
 .c-blue{--cb:#E6F1FB;--cf:#0C447C;--cd:#378ADD}
@@ -61,6 +63,21 @@ main{padding:0 16px}
 .chip.have::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--cd);flex:none}
 .chip small{font-size:12px;opacity:.8}
 .chip.add{border:1.5px solid var(--accent);color:var(--accent)}
+.panel{border-radius:18px;padding:14px 14px 16px;margin-bottom:14px}
+.panel.buy{background:var(--buy-bg);border:2px solid var(--buy-line)}
+.panel.pantry{background:var(--card);border:1px solid var(--line)}
+.panel-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.panel-head .ti{width:22px;height:22px}
+.panel-title{font-size:18px;font-weight:700}
+.count{min-width:24px;height:24px;padding:0 7px;border-radius:12px;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.buy .panel-head{color:var(--buy-text)}
+.buy .count{background:var(--buy-text);color:var(--buy-bg)}
+.pantry .panel-head{color:var(--muted)}
+.pantry .panel-title{color:var(--text)}
+.pantry .count{background:var(--field);color:var(--muted)}
+.panel-sub{margin-left:auto;font-size:12px;color:var(--faint)}
+.buy .chip.need{box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.pantry .grp:first-of-type{margin-top:0}
 .hint{font-size:14px;color:var(--faint);margin:4px 0}
 .divider{border:0;border-top:1px solid var(--line);margin:20px 0 0}
 

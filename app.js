@@ -205,17 +205,22 @@ function renderHomeList() {
       h('button', { class: 'chip add', onclick: () => openEditor(null, { name }) }, `+ Adaugă „${name}”`)));
   }
 
-  out.push(h('div', { class: 'sec' }, h('span', null, `De cumpărat · ${need.length}`)));
-  if (need.length) out.push(h('div', { class: 'chips' }, need.map(chip)));
-  else out.push(h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Nimic de cumpărat. Atinge un produs de mai jos când se termină.'));
+  const panelHead = (icon, title, count, sub) => h('div', { class: 'panel-head' },
+    h('span', { class: 'ti', icon }), h('span', { class: 'panel-title' }, title),
+    h('span', { class: 'count' }, String(count)), sub ? h('span', { class: 'panel-sub' }, sub) : null);
 
-  out.push(h('hr', { class: 'divider' }));
-  out.push(h('div', { class: 'sec' }, h('span', null, 'În cămară'), h('span', null, 'ține apăsat ca să editezi')));
-  if (!have.length) out.push(h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Totul e pe lista de cumpărături.'));
+  out.push(h('section', { class: 'panel buy' },
+    panelHead('cart', 'De cumpărat', need.length),
+    need.length ? h('div', { class: 'chips' }, need.map(chip))
+      : h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Nimic de cumpărat. Atinge un produs din cămară când se termină.')));
+
+  const pantry = [panelHead('home', 'În cămară', have.length, 'ține apăsat = editează')];
+  if (!have.length) pantry.push(h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Totul e pe lista de cumpărături.'));
   for (const g of groups(have)) {
-    out.push(h('div', { class: 'grp' }, g.cat.name));
-    out.push(h('div', { class: 'chips' }, g.items.map(chip)));
+    pantry.push(h('div', { class: 'grp' }, g.cat.name));
+    pantry.push(h('div', { class: 'chips' }, g.items.map(chip)));
   }
+  out.push(h('section', { class: 'panel pantry' }, pantry));
   box.replaceChildren(...out);
 }
 
