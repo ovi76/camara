@@ -1,6 +1,6 @@
 // Offline: răspunde din cache imediat, apoi actualizează cache-ul în fundal.
 // Schimbă CACHE la fiecare versiune nouă publicată.
-const CACHE = 'camara-v2';
+const CACHE = 'camara-v3';
 const SHARE = 'camara-share';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 

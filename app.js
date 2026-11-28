@@ -378,7 +378,7 @@ function openSettings() {
       addRow('Congelate', v => st.cats.push({ id: uid(), name: v, color: COLORS[st.cats.length % COLORS.length] })),
       h('div', { class: 'lbl', style: 'margin-top:22px' }, 'Date'),
       h('button', { class: 'btn primary wide', onclick: shareList }, 'Trimite lista (WhatsApp etc.)'),
-      h('div', { class: 'note-box' }, 'Cine primește fișierul îl deschide în WhatsApp, apasă Distribuie și alege Cămara. Lista lui se înlocuiește cu a ta.'),
+      h('div', { class: 'note-box' }, 'Se trimite un link care conține toată lista. Cine îl primește apasă pe el și confirmă; lista lui se înlocuiește cu a ta. Oricine are linkul poate vedea lista.'),
       h('div', { class: 'add-row', style: 'margin-top:10px' },
         h('button', { class: 'btn small', onclick: exportData }, 'Salvează copie'),
         h('button', { class: 'btn small', onclick: () => file.click() }, 'Încarcă copie'), file),
@@ -418,17 +418,58 @@ function applyImport(txt, what) {
   render(); toast('Listă încărcată');
 }
 
-// Sends the whole list as a file through Android's share menu (WhatsApp etc.).
-async function shareList() {
-  const json = JSON.stringify({ ...st, exported: new Date().toISOString() });
-  const file = new File([json], 'camara-lista.txt', { type: 'text/plain' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); }
-    catch (e) { if (e.name !== 'AbortError') toast('Nu s-a putut trimite.'); }
-  } else {
-    exportData();
-    toast('Fișierul s-a salvat. Trimite-l din Descărcări.');
+/* ---------- share as a link ----------
+   The whole list is compressed into the part of the link after "#",
+   which browsers never send to the server (GitHub only serves the app). */
+const b64u = {
+  enc: bytes => {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+  dec: str => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)),
+};
+
+async function packList() {
+  const { tab, filter, ...data } = st;
+  const stream = new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return b64u.enc(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+
+async function unpackList(str) {
+  if (str.length > 300000) throw new Error('too long');
+  const reader = new Blob([b64u.dec(str)]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = []; let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 2000000) { reader.cancel(); throw new Error('too big'); }
+    parts.push(value);
   }
+  return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+}
+
+async function shareList() {
+  let link;
+  try { link = location.origin + location.pathname + '#lista=' + await packList(); }
+  catch (e) { toast('Nu s-a putut pregăti lista.'); return; }
+  const n = st.items.filter(i => i.need).length;
+  const text = `Lista de cumpărături (${n} de cumpărat). Apasă pe link ca s-o încarci în Cămara:\n${link}`;
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('Linkul e copiat. Lipește-l în WhatsApp.'); }
+  catch (e) { toast('Nu s-a putut trimite.'); }
+}
+
+async function checkLink() {
+  const m = location.hash.match(/^#lista=([A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  try { applyImport(await unpackList(m[1]), 'lista primită'); }
+  catch (e) { toast('Linkul nu conține o listă validă.'); }
 }
 
 // A list shared into the app from another app (see share_target in the manifest).
@@ -460,6 +501,8 @@ window.addEventListener('storage', e => { if (e.key === KEY) { st = load(); rend
 
 render();
 checkShared();
+checkLink();
+window.addEventListener('hashchange', checkLink);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // When a new version installs, reload once so the phone runs it right away.
