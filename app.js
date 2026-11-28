@@ -14,6 +14,7 @@ const ICON = {
   x: `<svg ${P}><path d="M18 6 6 18M6 6l12 12"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>`,
   trash: `<svg ${P}><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>`,
+  share: `<svg ${P}><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></svg>`,
   up: `<svg ${P}><path d="m6 15 6-6 6 6"/></svg>`,
   down: `<svg ${P}><path d="m6 9 6 6 6-6"/></svg>`,
 };
@@ -367,7 +368,7 @@ function openSettings() {
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
       return h('div', { class: 'add-row' }, inp, h('button', { class: 'btn small', onclick: go }, 'Adaugă'));
     };
-    const file = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: importFile });
+    const file = h('input', { type: 'file', accept: 'application/json,.json,text/plain,.txt', style: 'display:none', onchange: importFile });
 
     dlg.replaceChildren(h('div', { class: 'sheet-in' },
       sheetHead(dlg, 'Setări'),
@@ -376,7 +377,9 @@ function openSettings() {
       h('div', { class: 'lbl', style: 'margin-top:22px' }, 'Categorii · ordinea de aici e ordinea raioanelor'), catRows,
       addRow('Congelate', v => st.cats.push({ id: uid(), name: v, color: COLORS[st.cats.length % COLORS.length] })),
       h('div', { class: 'lbl', style: 'margin-top:22px' }, 'Date'),
-      h('div', { class: 'add-row' },
+      h('button', { class: 'btn primary wide', onclick: shareList }, 'Trimite lista (WhatsApp etc.)'),
+      h('div', { class: 'note-box' }, 'Cine primește fișierul îl deschide în WhatsApp, apasă Distribuie și alege Cămara. Lista lui se înlocuiește cu a ta.'),
+      h('div', { class: 'add-row', style: 'margin-top:10px' },
         h('button', { class: 'btn small', onclick: exportData }, 'Salvează copie'),
         h('button', { class: 'btn small', onclick: () => file.click() }, 'Încarcă copie'), file),
       h('div', { class: 'note-box' }, 'Datele stau doar pe acest telefon. Aplicația nu trimite nimic pe internet. Fă din când în când o copie, ca să nu le pierzi dacă ștergi datele browserului.')));
@@ -398,17 +401,53 @@ function importFile(e) {
   e.target.value = '';
   if (!f) return;
   if (f.size > 2_000_000) { toast('Fișierul e prea mare.'); return; }
-  f.text().then(txt => {
-    let d = null;
-    try { d = sanitize(JSON.parse(txt)); } catch (err) {}
-    if (!d) { toast('Fișierul nu e o copie validă.'); return; }
-    if (!confirm(`Înlocuiești datele actuale cu copia (${d.items.length} produse)?`)) return;
-    st = d; save(); $('#settings').close(); render(); toast('Copie încărcată');
-  });
+  f.text().then(txt => applyImport(txt, 'copia'));
+}
+
+// Replaces the data with a received list; keeps this phone's own store filter and tab.
+function applyImport(txt, what) {
+  let d = null;
+  try { d = sanitize(JSON.parse(txt)); } catch (err) {}
+  if (!d) { toast('Fișierul nu e o listă Cămara validă.'); return; }
+  const need = d.items.filter(i => i.need).length;
+  if (!confirm(`Încarci ${what} (${d.items.length} produse, ${need} de cumpărat)?\nÎnlocuiește ce ai acum în aplicație.`)) return;
+  d.tab = st.tab;
+  d.filter = d.stores.some(s => s.id === st.filter) ? st.filter : 'all';
+  st = d; save();
+  const s = $('#settings'); if (s.open) s.close();
+  render(); toast('Listă încărcată');
+}
+
+// Sends the whole list as a file through Android's share menu (WhatsApp etc.).
+async function shareList() {
+  const json = JSON.stringify({ ...st, exported: new Date().toISOString() });
+  const file = new File([json], 'camara-lista.txt', { type: 'text/plain' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); }
+    catch (e) { if (e.name !== 'AbortError') toast('Nu s-a putut trimite.'); }
+  } else {
+    exportData();
+    toast('Fișierul s-a salvat. Trimite-l din Descărcări.');
+  }
+}
+
+// A list shared into the app from another app (see share_target in the manifest).
+async function checkShared() {
+  if (!new URLSearchParams(location.search).has('shared')) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const c = await caches.open('camara-share');
+    const r = await c.match('shared');
+    await c.delete('shared');
+    if (r) applyImport(await r.text(), 'lista primită');
+    else toast('Nu am primit niciun fișier.');
+  } catch (e) { toast('Nu s-a putut citi lista primită.'); }
 }
 
 /* ---------- wiring ---------- */
 $('#btnSettings').innerHTML = ICON.gear;
+$('#btnShare').innerHTML = ICON.share;
+$('#btnShare').addEventListener('click', shareList);
 $('#fab').innerHTML = ICON.plus;
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = ICON[el.dataset.icon]; });
 $('#btnSettings').addEventListener('click', openSettings);
@@ -420,8 +459,15 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 window.addEventListener('storage', e => { if (e.key === KEY) { st = load(); render(); } });
 
 render();
+checkShared();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // When a new version installs, reload once so the phone runs it right away.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
 }
 })();
