@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
+<title>Cămara</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Cămara mea</h1>
+  <button id="btnSettings" class="icon-btn" aria-label="Setări"></button>
+</header>
+<nav class="stores" id="stores" aria-label="Magazin"></nav>
+<main id="main"></main>
+<button id="fab" class="fab" aria-label="Adaugă produs"></button>
+<nav class="tabs" aria-label="Secțiuni">
+  <button data-tab="home"><span class="ti" data-icon="home"></span><span>Cămară</span></button>
+  <button data-tab="shop"><span class="ti" data-icon="cart"></span><span>Cumpărături</span><span class="badge" id="badge"></span></button>
+</nav>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<dialog id="editor" class="sheet"></dialog>
+<dialog id="settings" class="sheet"></dialog>
+<script src="app.js"></script>
+</body>
+</html>
