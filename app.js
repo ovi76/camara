@@ -97,11 +97,13 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'ro');
 const catIndex = i => { const k = st.cats.findIndex(c => c.id === i.cat); return k < 0 ? 999 : k; };
 const byCatName = (a, b) => catIndex(a) - catIndex(b) || byName(a, b);
 
-function groups(list) {
+// Groups products by category, in the user's category order.
+// With includeEmpty, every category is listed even if it has no products.
+function groups(list, includeEmpty = false) {
   const out = [];
   for (const c of [...st.cats, { id: null, name: 'Fără categorie', color: 'gray' }]) {
     const it = list.filter(i => (c.id === null ? !catOf(i) : i.cat === c.id)).sort(byName);
-    if (it.length) out.push({ cat: c, items: it });
+    if (it.length || (includeEmpty && c.id !== null)) out.push({ cat: c, items: it });
   }
   return out;
 }
@@ -217,14 +219,14 @@ function renderHomeList() {
       : h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Nimic de cumpărat. Atinge un produs din cămară când se termină.')));
 
   // Pantry categories fold like an accordion; open ones are remembered on this phone.
-  const gs = groups(have);
+  const gs = groups(have, !q);
   const gid = g => g.cat.id || 'none';
   const allOpen = gs.length > 0 && gs.every(g => st.open.includes(gid(g)));
   const toggleAll = q || !gs.length ? null : h('button', { class: 'panel-toggle', onclick: () => {
     st.open = allOpen ? [] : gs.map(gid); save(); renderHomeList();
   } }, allOpen ? 'Închide tot' : 'Deschide tot');
   const pantry = [panelHead('home', 'În cămară', have.length, toggleAll)];
-  if (!have.length) pantry.push(h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Totul e pe lista de cumpărături.'));
+  if (q && !have.length) pantry.push(h('p', { class: 'hint' }, 'Niciun rezultat.'));
   for (const g of gs) {
     const id = gid(g);
     const open = !!q || st.open.includes(id);
@@ -237,8 +239,9 @@ function renderHomeList() {
       },
     }, h('span', { class: 'acc-dot' }), h('span', { class: 'acc-name' }, g.cat.name),
       h('span', { class: 'acc-count' }, String(g.items.length)), h('span', { class: 'ti acc-chev', icon: 'down' }));
-    pantry.push(h('div', { class: 'acc' + (open ? ' open' : '') }, head,
-      open ? h('div', { class: 'chips acc-body' }, g.items.map(chip)) : null));
+    const addHere = q ? null : h('button', { class: 'chip add small', onclick: () => openEditor(null, { cat: g.cat.id }) }, '+ Adaugă');
+    pantry.push(h('div', { class: 'acc' + (open ? ' open' : '') + (g.items.length ? '' : ' empty') }, head,
+      open ? h('div', { class: 'chips acc-body' }, g.items.map(chip), addHere) : null));
   }
   if (have.length) pantry.push(h('p', { class: 'panel-foot' }, 'Atinge un produs când se termină · ține apăsat ca să-l editezi'));
   out.push(h('section', { class: 'panel pantry' }, pantry));
@@ -315,7 +318,7 @@ function openEditor(item, preset = {}) {
   const dlg = $('#editor');
   const isNew = !item;
   const d = item ? { ...item, stores: [...item.stores] } : {
-    id: uid(), name: clean(preset.name || ''), cat: (st.cats[0] || {}).id || null,
+    id: uid(), name: clean(preset.name || ''), cat: preset.cat || (st.cats[0] || {}).id || null,
     stores: st.filter !== 'all' ? [st.filter] : [], need: true, note: '', checked: false,
   };
   const err = h('p', { class: 'err' });

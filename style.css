@@ -89,6 +89,8 @@ main{padding:0 16px}
 .acc-chev{width:20px;height:20px;color:var(--faint);transition:transform .15s}
 .acc.open .acc-chev{transform:rotate(180deg)}
 .acc-body{padding:2px 0 14px}
+.acc.empty .acc-name{color:var(--muted);font-weight:500}
+.chip.add.small{min-height:36px;padding:6px 12px;font-size:14px;border-style:dashed}
 .panel-foot{font-size:12px;color:var(--faint);margin:10px 0 0;text-align:center}
 .hint{font-size:14px;color:var(--faint);margin:4px 0}
 .divider{border:0;border-top:1px solid var(--line);margin:20px 0 0}
