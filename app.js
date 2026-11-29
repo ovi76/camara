@@ -57,7 +57,7 @@ function defaults() {
     ['Paste', 'Băcănie', ['Lidl', 'Metro'], false], ['Ulei', 'Băcănie', ['Metro'], false],
     ['Apă minerală', 'Băuturi', [], false], ['Detergent vase', 'Curățenie', ['Metro'], true], ['Hârtie igienică', 'Igienă', ['Metro', 'Lidl'], false],
   ].map(([name, cat, st, need]) => ({ id: uid(), name, cat: C(cat), stores: st.map(S), need, note: '', checked: false }));
-  return { v: 1, cats, stores, items, filter: 'all', tab: 'home' };
+  return { v: 1, cats, stores, items, filter: 'all', tab: 'home', open: [] };
 }
 
 function sanitize(d) {
@@ -74,7 +74,8 @@ function sanitize(d) {
     t: Number.isFinite(+i.t) && +i.t > 0 ? Math.min(+i.t, Date.now() + 86400000) : 0, // last change, for merging
   }));
   const filter = storeIds.has(d.filter) ? d.filter : 'all';
-  return { v: 1, cats, stores, items, filter, tab: d.tab === 'shop' ? 'shop' : 'home' };
+  const open = Array.isArray(d.open) ? d.open.filter(x => typeof x === 'string').slice(0, 200) : [];
+  return { v: 1, cats, stores, items, filter, tab: d.tab === 'shop' ? 'shop' : 'home', open };
 }
 
 function load() {
@@ -215,12 +216,31 @@ function renderHomeList() {
     need.length ? h('div', { class: 'chips' }, need.map(chip))
       : h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Nimic de cumpărat. Atinge un produs din cămară când se termină.')));
 
-  const pantry = [panelHead('home', 'În cămară', have.length, 'ține apăsat = editează')];
+  // Pantry categories fold like an accordion; open ones are remembered on this phone.
+  const gs = groups(have);
+  const gid = g => g.cat.id || 'none';
+  const allOpen = gs.length > 0 && gs.every(g => st.open.includes(gid(g)));
+  const toggleAll = q || !gs.length ? null : h('button', { class: 'panel-toggle', onclick: () => {
+    st.open = allOpen ? [] : gs.map(gid); save(); renderHomeList();
+  } }, allOpen ? 'Închide tot' : 'Deschide tot');
+  const pantry = [panelHead('home', 'În cămară', have.length, toggleAll)];
   if (!have.length) pantry.push(h('p', { class: 'hint' }, q ? 'Niciun rezultat.' : 'Totul e pe lista de cumpărături.'));
-  for (const g of groups(have)) {
-    pantry.push(h('div', { class: 'grp' }, g.cat.name));
-    pantry.push(h('div', { class: 'chips' }, g.items.map(chip)));
+  for (const g of gs) {
+    const id = gid(g);
+    const open = !!q || st.open.includes(id);
+    const head = h('button', {
+      class: `acc-head c-${g.cat.color}`, 'aria-expanded': open ? 'true' : 'false',
+      onclick: () => {
+        if (q) return;
+        st.open = open ? st.open.filter(x => x !== id) : [...st.open, id];
+        save(); renderHomeList();
+      },
+    }, h('span', { class: 'acc-dot' }), h('span', { class: 'acc-name' }, g.cat.name),
+      h('span', { class: 'acc-count' }, String(g.items.length)), h('span', { class: 'ti acc-chev', icon: 'down' }));
+    pantry.push(h('div', { class: 'acc' + (open ? ' open' : '') }, head,
+      open ? h('div', { class: 'chips acc-body' }, g.items.map(chip)) : null));
   }
+  if (have.length) pantry.push(h('p', { class: 'panel-foot' }, 'Atinge un produs când se termină · ține apăsat ca să-l editezi'));
   out.push(h('section', { class: 'panel pantry' }, pantry));
   box.replaceChildren(...out);
 }
@@ -485,7 +505,7 @@ async function applyImport(txt, what) {
     if (r.updated) parts.push(r.updated === 1 ? '1 schimbat' : `${r.updated} schimbate`);
     toast(parts.length ? `Liste combinate: ${parts.join(', ')}` : 'Ai deja tot ce era în lista primită');
   } else if (choice === 'replace') {
-    d.tab = st.tab;
+    d.tab = st.tab; d.open = st.open;
     d.filter = d.stores.some(x => x.id === st.filter) ? st.filter : 'all';
     st = d; save(); render(); toast('Listă înlocuită');
   }
@@ -504,7 +524,7 @@ const b64u = {
 };
 
 async function packList() {
-  const { tab, filter, ...data } = st;
+  const { tab, filter, open, ...data } = st;
   const stream = new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
   return b64u.enc(new Uint8Array(await new Response(stream).arrayBuffer()));
 }
